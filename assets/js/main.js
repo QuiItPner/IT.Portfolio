@@ -1,133 +1,358 @@
 /**
- * Mai Phuc Qui - Portfolio Interactive Script & Animation Controller
- * Replicates Gatsby/Ant Design interactions & animations from hongtin2104.github.io
+ * Mai Phuc Qui - Portfolio
+ * Hash routing, navigation pill, project filter, scroll reveals, contact form and resume PDF.
  */
 
 document.addEventListener('DOMContentLoaded', () => {
-  // 1. Responsive Sidebar Visibility Handler
-  window.addEventListener('resize', () => {
-    updateSidebarVisibility();
-  });
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const canAnimate = () => !motionQuery.matches && typeof Element.prototype.animate === 'function';
+  const EASE_OUT = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
 
-  // 2. SPA View Switching & Page Re-Animation (About / Projects / Contact / Resume)
-  const navLinks = document.querySelectorAll('[data-page]');
-  const pageViews = document.querySelectorAll('.page-view');
-  const sidebarCol = document.getElementById('sidebarCol');
+  // 1. Navigation pill: one element that slides behind the active item
+  const navWrap = document.querySelector('.navWrap');
+  const nav = document.querySelector('.nav');
+  const navLinks = document.querySelectorAll('.nav [data-route]');
+  const pill = document.createElement('li');
+  pill.className = 'navPill';
+  pill.setAttribute('aria-hidden', 'true');
+  nav.prepend(pill);
+  nav.classList.add('hasPill');
 
-  let currentPage = 'about';
+  let activeRoute = null;
+  let pillAnimation = null;
 
-  function updateSidebarVisibility() {
-    if (!sidebarCol) return;
-    // Matches Sidebar/index.jsx: on mobile (<768px), sidebar only shows on Home ('about')
-    if (window.innerWidth < 768 && currentPage !== 'about') {
-      sidebarCol.style.display = 'none';
-    } else {
-      sidebarCol.style.display = '';
+  function placePill(animate) {
+    const link = nav.querySelector(`[data-route="${activeRoute}"]`);
+    if (!link) return;
+    const from = pill.getBoundingClientRect();
+    if (pillAnimation) pillAnimation.cancel();
+
+    const navBox = nav.getBoundingClientRect();
+    const to = link.getBoundingClientRect();
+    pill.style.left = `${to.left - navBox.left - nav.clientLeft}px`;
+    pill.style.top = `${to.top - navBox.top - nav.clientTop}px`;
+    pill.style.width = `${to.width}px`;
+    pill.style.height = `${to.height}px`;
+
+    if (animate && from.width && canAnimate()) {
+      pillAnimation = pill.animate(
+        [
+          { transform: `translateX(${from.left - to.left}px) scaleX(${from.width / to.width})` },
+          { transform: 'none' }
+        ],
+        { duration: 320, easing: EASE_OUT }
+      );
     }
   }
 
-  function retriggerAnimations(container) {
-    if (!container) return;
-    const animatedEls = container.querySelectorAll('.animate-fade-in-up');
-    animatedEls.forEach((el) => {
+  function setActiveNav(route) {
+    if (route === activeRoute) return;
+    const first = activeRoute === null;
+    activeRoute = route;
+    navLinks.forEach((link) => {
+      const active = link.dataset.route === route;
+      link.classList.toggle('anchorActive', active);
+      if (active) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    });
+    placePill(!first);
+  }
+
+  // 2. Scroll reveals. Elements are hidden here, not in the CSS, so content stays visible without JS.
+  const revealEls = Array.from(document.querySelectorAll('[data-reveal]'));
+
+  function showNow(el) {
+    el.classList.remove('reveal-pending', 'reveal-in');
+    el.style.transitionDelay = '';
+  }
+
+  function setupReveals() {
+    if (!('IntersectionObserver' in window) || motionQuery.matches) return;
+    // The huge top margin counts everything above the viewport as seen, so jumps never skip an element
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries
+          .filter((entry) => entry.isIntersecting)
+          .forEach((entry, i) => {
+            const el = entry.target;
+            observer.unobserve(el);
+            if (!el.classList.contains('reveal-pending')) return;
+            el.style.transitionDelay = `${Math.min(i, 4) * 60}ms`;
+            el.classList.add('reveal-in');
+            el.classList.remove('reveal-pending');
+            setTimeout(() => showNow(el), 900);
+          });
+      },
+      { rootMargin: '100000px 0px -6% 0px' }
+    );
+    revealEls.forEach((el) => {
+      const box = el.getBoundingClientRect();
+      const alreadySeen = box.height > 0 && box.top < window.innerHeight;
+      if (alreadySeen) return;
+      el.classList.add('reveal-pending');
+      observer.observe(el);
+    });
+    const showAll = () => revealEls.forEach(showNow);
+    window.addEventListener('beforeprint', showAll);
+    motionQuery.addEventListener('change', () => motionQuery.matches && showAll());
+  }
+
+  // 3. Hash routing (#about, #projects, #contact, #resume) with Back/Forward and refresh support
+  const ROUTES = {
+    about: { view: 'about' },
+    projects: { view: 'about', section: 'projectsSection' },
+    contact: { view: 'contact' },
+    resume: { view: 'resume' }
+  };
+  const pageViews = document.querySelectorAll('.page-view');
+  const projectsSection = document.getElementById('projectsSection');
+
+  let currentRoute = null;
+  let currentView = null;
+  let spyLocked = false;
+  let spyTimer = 0;
+  let saveTimer = 0;
+  let landingY = null;
+
+  function routeFromHash() {
+    const name = window.location.hash.slice(1).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(ROUTES, name) ? name : 'about';
+  }
+
+  function tidyUnknownHash() {
+    const { hash } = window.location;
+    if (hash && hash !== `#${routeFromHash()}`) {
+      window.history.replaceState(window.history.state, '', `#${routeFromHash()}`);
+    }
+  }
+
+  function replayEntrance(view) {
+    view.querySelectorAll('.enter').forEach((el) => {
       el.style.animation = 'none';
-      // Trigger reflow
       void el.offsetHeight;
       el.style.animation = '';
     });
   }
 
-  function switchPage(targetPage, scrollTargetId = null) {
-    currentPage = targetPage;
+  function unlockSpy() {
+    clearTimeout(spyTimer);
+    spyLocked = false;
+    updateSpy();
+  }
 
-    // Update active state on nav links
-    navLinks.forEach((link) => {
-      const linkPage = link.getAttribute('data-page');
-      const linkScroll = link.getAttribute('data-scroll');
-      if (scrollTargetId) {
-        if (linkScroll === scrollTargetId) {
-          link.classList.add('anchorActive');
-        } else {
-          link.classList.remove('anchorActive');
-        }
-      } else {
-        if (linkPage === targetPage && !linkScroll) {
-          link.classList.add('anchorActive');
-        } else {
-          link.classList.remove('anchorActive');
-        }
-      }
-    });
-
-    // Show target view
-    pageViews.forEach((view) => {
-      if (view.id === `view-${targetPage}`) {
-        view.classList.add('active-view');
-        retriggerAnimations(view);
-      } else {
-        view.classList.remove('active-view');
-      }
-    });
-
-    if (targetPage === 'resume') {
-      renderMobilePdf();
-    }
-
-    updateSidebarVisibility();
-
-    // Scroll handling
-    if (scrollTargetId) {
-      setTimeout(() => {
-        const targetEl = document.getElementById(scrollTargetId);
-        if (targetEl) {
-          targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      }, 60);
+  function scrollToY(y, smooth) {
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    const top = Math.max(0, Math.min(y, max));
+    if (smooth && !motionQuery.matches && Math.abs(top - window.scrollY) > 2) {
+      // Hold the nav on the clicked item until the scroll settles
+      spyLocked = true;
+      clearTimeout(spyTimer);
+      spyTimer = setTimeout(unlockSpy, 1500);
+      window.scrollTo({ top, behavior: 'smooth' });
     } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top, behavior: 'auto' });
     }
   }
 
-  navLinks.forEach((link) => {
-    link.addEventListener('click', (e) => {
-      const targetPage = link.getAttribute('data-page');
-      const scrollTargetId = link.getAttribute('data-scroll');
-      if (targetPage) {
-        e.preventDefault();
-        switchPage(targetPage, scrollTargetId);
-      }
-    });
+  function routeY(route) {
+    const { section } = ROUTES[route];
+    if (!section) return 0;
+    const el = document.getElementById(section);
+    // scroll-margin-top in the CSS leaves room for the sticky nav
+    return el.getBoundingClientRect().top + window.scrollY - parseFloat(getComputedStyle(el).scrollMarginTop);
+  }
+
+  function showRoute(route, { smooth = false, savedY = null } = {}) {
+    const { view } = ROUTES[route];
+    const viewChanged = view !== currentView;
+    const firstLoad = currentView === null;
+    clearTimeout(saveTimer);
+    currentRoute = route;
+    currentView = view;
+
+    if (viewChanged) {
+      document.body.dataset.view = view;
+      pageViews.forEach((el) => {
+        const active = el.id === `view-${view}`;
+        el.classList.toggle('active-view', active);
+        if (active && !firstLoad) replayEntrance(el);
+      });
+      if (view === 'resume') renderMobilePdf();
+    }
+
+    setActiveNav(route);
+    scrollToY(savedY === null ? routeY(route) : savedY, smooth && !viewChanged);
+    // A restored position can sit in another section than the route names
+    updateSpy();
+    updateStuck();
+  }
+
+  function rememberScroll() {
+    clearTimeout(saveTimer);
+    window.history.replaceState({ y: Math.round(window.scrollY) }, '');
+  }
+
+  function goTo(route) {
+    if (route !== currentRoute) {
+      rememberScroll();
+      window.history.pushState(null, '', `#${route}`);
+    }
+    showRoute(route, { smooth: true });
+  }
+
+  function stateY() {
+    const state = window.history.state;
+    return state && typeof state.y === 'number' ? state.y : null;
+  }
+
+  // While reading the home view, the nav follows the section on screen
+  function updateSpy() {
+    if (spyLocked || currentView !== 'about') return;
+    const line = window.innerHeight * 0.4;
+    const box = projectsSection.getBoundingClientRect();
+    const inProjects = window.scrollY > 8 && box.top <= line && box.bottom > line;
+    setActiveNav(inProjects ? 'projects' : 'about');
+  }
+
+  // Desktop: the nav tab gets a full-width bar behind it once it sticks to the top
+  function updateStuck() {
+    const { position, top } = getComputedStyle(navWrap);
+    const pastEdge = navWrap.parentElement.getBoundingClientRect().top < parseFloat(top);
+    navWrap.classList.toggle('isStuck', position === 'sticky' && pastEdge);
+  }
+
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest('a[href^="#"]');
+    if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const route = link.getAttribute('href').slice(1);
+    if (!Object.prototype.hasOwnProperty.call(ROUTES, route)) return;
+    e.preventDefault();
+    goTo(route);
   });
 
-  // 3. Project Category Filter (All / Phu Nong Co., Ltd. / University & CV / Automation Tools)
-  const filterBtns = document.querySelectorAll('.projectTabBtn');
-  const projectItems = document.querySelectorAll('.project-item-col');
+  window.addEventListener('popstate', () => {
+    tidyUnknownHash();
+    showRoute(routeFromHash(), { savedY: stateY() });
+  });
+
+  let spyFrame = 0;
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (!spyFrame) {
+        spyFrame = requestAnimationFrame(() => {
+          spyFrame = 0;
+          updateSpy();
+          updateStuck();
+        });
+      }
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(rememberScroll, 200);
+    },
+    { passive: true }
+  );
+  window.addEventListener('scrollend', () => spyLocked && unlockSpy());
+  ['wheel', 'touchstart'].forEach((type) =>
+    window.addEventListener(type, () => spyLocked && unlockSpy(), { passive: true })
+  );
+
+  // 4. Project filter with an interruptible FLIP transition
+  const filterBtns = document.querySelectorAll('.filterBtn');
+  const projectList = document.querySelector('.projectList');
+  const projectItems = Array.from(document.querySelectorAll('.projectItem'));
+  const followers = Array.from(document.querySelectorAll('[data-flip-follow]'));
+  let flipAnimations = [];
+
+  function settleLeaving(item) {
+    item.classList.remove('is-leaving');
+    item.removeAttribute('style');
+    item.inert = false;
+  }
+
+  function filterProjects(filter) {
+    const matches = (item) => filter === 'all' || item.dataset.category.split(' ').includes(filter);
+    const animate = canAnimate();
+
+    // First: where everything is on screen right now, including mid-animation
+    const before = new Map();
+    if (animate) {
+      [...projectItems, ...followers].forEach((el) => {
+        if (!el.hidden) {
+          before.set(el, { box: el.getBoundingClientRect(), opacity: Number(getComputedStyle(el).opacity) });
+        }
+      });
+    }
+
+    flipAnimations.forEach((animation) => animation.cancel());
+    flipAnimations = [];
+    projectItems.forEach(settleLeaving);
+    projectList.querySelectorAll('[data-reveal]').forEach(showNow);
+    projectItems.forEach((item) => {
+      item.hidden = !matches(item);
+    });
+    if (!animate) return;
+
+    // Last: read every new position before writing anything
+    const listBox = projectList.getBoundingClientRect();
+    const after = new Map();
+    [...projectItems, ...followers].forEach((el) => {
+      if (!el.hidden) after.set(el, el.getBoundingClientRect());
+    });
+
+    const play = (el, frames, options, done) => {
+      const animation = el.animate(frames, { easing: EASE_OUT, ...options });
+      if (done) animation.onfinish = done;
+      flipAnimations.push(animation);
+    };
+
+    [...projectItems, ...followers].forEach((el) => {
+      const was = before.get(el);
+      const now = after.get(el);
+
+      if (was && now) {
+        const dx = was.box.left - now.left;
+        const dy = was.box.top - now.top;
+        if (!dx && !dy && was.opacity === 1) return;
+        const far = Math.abs(dy) > window.innerHeight;
+        play(
+          el,
+          far
+            ? [{ opacity: 0 }, { opacity: 1 }]
+            : [{ transform: `translate(${dx}px, ${dy}px)`, opacity: was.opacity }, { transform: 'none', opacity: 1 }],
+          { duration: 380 }
+        );
+      } else if (now) {
+        play(el, [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], {
+          duration: 320,
+          delay: 60,
+          fill: 'backwards'
+        });
+      } else if (was) {
+        // Leaving items fade out where they were, outside the layout
+        el.hidden = false;
+        el.inert = true;
+        el.classList.add('is-leaving');
+        el.style.left = `${was.box.left - listBox.left}px`;
+        el.style.top = `${was.box.top - listBox.top}px`;
+        el.style.width = `${was.box.width}px`;
+        el.style.height = `${was.box.height}px`;
+        play(el, [{ opacity: was.opacity }, { opacity: 0 }], { duration: 140, fill: 'forwards' }, () => {
+          el.hidden = true;
+          settleLeaving(el);
+        });
+      }
+    });
+  }
 
   filterBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
-      const filterValue = btn.getAttribute('data-filter');
-
-      filterBtns.forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-
-      projectItems.forEach((item) => {
-        const categories = (item.getAttribute('data-category') || '').split(' ');
-        if (filterValue === 'all' || categories.includes(filterValue)) {
-          item.style.display = 'block';
-          const card = item.querySelector('.projectCard');
-          if (card) {
-            card.style.animation = 'none';
-            void card.offsetHeight;
-            card.style.animation = 'fadeInUp 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards';
-          }
-        } else {
-          item.style.display = 'none';
-        }
-      });
+      if (btn.getAttribute('aria-pressed') === 'true') return;
+      filterBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      filterProjects(btn.dataset.filter);
     });
   });
 
-  // 4. Contact Form Handler (Replicates ContactForm/index.jsx with Antd Toast)
+  // 5. Contact form: validates and shows a toast
   const contactForm = document.getElementById('contactForm');
   const toastEl = document.getElementById('antToast');
 
@@ -159,7 +384,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 5. Render All PDF Pages Clearly on Mobile/Tablet using PDF.js
+  // 6. Render All PDF Pages Clearly on Mobile/Tablet using PDF.js
   let pdfRendered = false;
   async function renderMobilePdf() {
     if (pdfRendered) return;
@@ -192,5 +417,27 @@ document.addEventListener('DOMContentLoaded', () => {
       console.error('PDF.js render error:', err);
     }
   }
-});
 
+  // 7. Start: open the route in the URL, then set up what depends on layout
+  if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+  tidyUnknownHash();
+  showRoute(routeFromHash(), { savedY: stateY() });
+  landingY = window.scrollY;
+  setupReveals();
+
+  // Web fonts change text height and nav widths, so re-align once they are in
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      placePill(false);
+      if (stateY() === null && Math.abs(window.scrollY - landingY) < 2) {
+        scrollToY(routeY(currentRoute), false);
+      }
+    });
+  }
+  const onNavResize = () => {
+    placePill(false);
+    updateStuck();
+  };
+  if ('ResizeObserver' in window) new ResizeObserver(onNavResize).observe(nav);
+  else window.addEventListener('resize', onNavResize);
+});
