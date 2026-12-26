@@ -418,7 +418,35 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // 7. Start: open the route in the URL, then set up what depends on layout
+  // 7. View counter: each browser adds at most one view per day, and only on the live site
+  const COUNTER = { host: 'phucquiit.vercel.app', api: 'https://abacus.jasoncameron.dev', key: 'pf-7qk2m9xv4t/site-views' };
+
+  async function showViewCount() {
+    const el = document.getElementById('viewCounter');
+    if (!el || typeof fetch !== 'function') return;
+    const today = new Date().toDateString();
+    let seen = null;
+    try {
+      seen = localStorage.getItem('viewCountedOn');
+    } catch (err) {
+      // Storage can be blocked, the visit is then counted on every load
+    }
+    const count = window.location.hostname === COUNTER.host && seen !== today;
+    try {
+      const res = await fetch(`${COUNTER.api}/${count ? 'hit' : 'get'}/${COUNTER.key}`, { referrerPolicy: 'no-referrer' });
+      if (!res.ok) return;
+      const { value } = await res.json();
+      if (!Number.isFinite(value)) return;
+      el.querySelector('span').textContent = `${value.toLocaleString('en-US')} ${value === 1 ? 'view' : 'views'}`;
+      el.hidden = false;
+      if (count) localStorage.setItem('viewCountedOn', today);
+    } catch (err) {
+      // Offline or service down: the counter simply stays hidden
+    }
+  }
+  showViewCount();
+
+  // 8. Start: open the route in the URL, then set up what depends on layout
   if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
   tidyUnknownHash();
   showRoute(routeFromHash(), { savedY: stateY() });
