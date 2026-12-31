@@ -97,10 +97,11 @@ document.addEventListener('DOMContentLoaded', () => {
     motionQuery.addEventListener('change', () => motionQuery.matches && showAll());
   }
 
-  // 3. Hash routing (#about, #projects, #contact, #resume) with Back/Forward and refresh support
+  // 3. Hash routing (#about, #projects, #certificates, #contact, #resume) with Back/Forward and refresh support
   const ROUTES = {
     about: { view: 'about' },
     projects: { view: 'about', section: 'projectsSection' },
+    certificates: { view: 'about', section: 'certificatesSection', nav: 'about' },
     contact: { view: 'contact' },
     resume: { view: 'resume' }
   };
@@ -180,7 +181,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (view === 'resume') renderMobilePdf();
     }
 
-    setActiveNav(route);
+    setActiveNav(ROUTES[route].nav || route);
     scrollToY(savedY === null ? routeY(route) : savedY, smooth && !viewChanged);
     // A restored position can sit in another section than the route names
     updateSpy();
@@ -446,7 +447,188 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   showViewCount();
 
-  // 8. Start: open the route in the URL, then set up what depends on layout
+  // 8. Certificate gallery: a swipeable track with arrows and page buttons
+  const certTrack = document.getElementById('certTrack');
+  const certItems = Array.from(certTrack.children);
+  const pager = document.querySelector('.certPager');
+  const pagerPages = pager.querySelector('.pagerPages');
+  const pagerPrev = pager.querySelector('.pagerPrev');
+  const pagerNext = pager.querySelector('.pagerNext');
+  let perPage = 0;
+  let pageCount = 0;
+  let certPage = 0;
+  let movingToPage = false;
+  let settleTimer = 0;
+
+  const pageLeft = (page) => certItems[page * perPage].offsetLeft - certItems[0].offsetLeft;
+
+  function renderPager() {
+    Array.from(pagerPages.children).forEach((btn, i) => {
+      if (i === certPage) btn.setAttribute('aria-current', 'true');
+      else btn.removeAttribute('aria-current');
+    });
+    pagerPrev.setAttribute('aria-disabled', String(certPage === 0));
+    pagerNext.setAttribute('aria-disabled', String(certPage === pageCount - 1));
+  }
+
+  function goToCertPage(page, smooth = true) {
+    certPage = Math.max(0, Math.min(page, pageCount - 1));
+    movingToPage = true;
+    certTrack.scrollTo({ left: pageLeft(certPage), behavior: smooth && !motionQuery.matches ? 'smooth' : 'auto' });
+    renderPager();
+    settleSoon();
+  }
+
+  // After a swipe, take the page from where the track came to rest
+  function syncCertPage() {
+    const atEnd = certTrack.scrollLeft >= certTrack.scrollWidth - certTrack.clientWidth - 4;
+    let nearest = 0;
+    for (let i = 1; i < pageCount; i += 1) {
+      if (Math.abs(pageLeft(i) - certTrack.scrollLeft) < Math.abs(pageLeft(nearest) - certTrack.scrollLeft)) nearest = i;
+    }
+    certPage = atEnd ? pageCount - 1 : nearest;
+    renderPager();
+  }
+
+  function settleSoon() {
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      movingToPage = false;
+      if (certTrack.clientWidth) syncCertPage();
+    }, 160);
+  }
+
+  function layoutPager() {
+    const fit = Number(getComputedStyle(certTrack).getPropertyValue('--per-page'));
+    if (!certTrack.clientWidth || !fit) return;
+    if (fit !== perPage) {
+      const firstVisible = certPage * perPage;
+      perPage = fit;
+      pageCount = Math.ceil(certItems.length / perPage);
+      certPage = Math.floor(firstVisible / perPage);
+      pagerPages.replaceChildren(
+        ...Array.from({ length: pageCount }, (_, i) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'pagerBtn pagerPage';
+          btn.setAttribute('aria-label', `Page ${i + 1} of ${pageCount}`);
+          btn.innerHTML = `<span>${i + 1}</span>`;
+          btn.addEventListener('click', () => goToCertPage(i));
+          return btn;
+        })
+      );
+      pager.hidden = pageCount < 2;
+    }
+    goToCertPage(certPage, false);
+  }
+
+  pagerPrev.addEventListener('click', () => goToCertPage(certPage - 1));
+  pagerNext.addEventListener('click', () => goToCertPage(certPage + 1));
+  certTrack.addEventListener(
+    'scroll',
+    () => {
+      if (!movingToPage) syncCertPage();
+      settleSoon();
+    },
+    { passive: true }
+  );
+  layoutPager();
+  if ('ResizeObserver' in window) {
+    let trackWidth = certTrack.clientWidth;
+    new ResizeObserver(() => {
+      if (certTrack.clientWidth === trackWidth) return;
+      trackWidth = certTrack.clientWidth;
+      layoutPager();
+    }).observe(certTrack);
+  }
+
+  // 9. Certificate viewer: arrows, arrow keys and swipe move between certificates
+  const viewer = document.getElementById('certViewer');
+  const certCards = Array.from(document.querySelectorAll('.certCard'));
+
+  if (viewer && typeof viewer.showModal === 'function') {
+    const root = document.documentElement;
+    const image = viewer.querySelector('.certViewerImage');
+    const title = viewer.querySelector('#certViewerTitle');
+    const meta = viewer.querySelector('.certViewerMeta');
+    const counter = viewer.querySelector('.certCount');
+    const verify = viewer.querySelector('.certVerify');
+    let index = 0;
+
+    const showCert = (next, direction) => {
+      index = (next + certCards.length) % certCards.length;
+      const card = certCards[index];
+      const name = card.querySelector('.certTitle').textContent;
+      // The thumbnail stands in until the large image has loaded
+      const { large } = card.dataset;
+      image.src = card.querySelector('img').src;
+      const loader = new Image();
+      loader.onload = () => {
+        if (certCards[index] === card) image.src = large;
+      };
+      loader.src = large;
+      image.alt = `Certificate: ${name}`;
+      title.textContent = name;
+      meta.textContent = Array.from(card.querySelectorAll('.certMeta > *'), (el) => el.textContent).join(', ');
+      counter.textContent = `${index + 1} / ${certCards.length}`;
+      verify.href = card.href;
+      if (direction && canAnimate()) {
+        image.animate(
+          [{ opacity: 0, transform: `translateX(${direction * 32}px)` }, { opacity: 1, transform: 'none' }],
+          { duration: 280, easing: EASE_OUT }
+        );
+      }
+    };
+    const step = (direction) => showCert(index + direction, direction);
+
+    certCards.forEach((card, i) => {
+      card.setAttribute('aria-haspopup', 'dialog');
+      card.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        showCert(i, 0);
+        // Keep the page from scrolling or shifting behind the viewer
+        root.style.paddingRight = `${window.innerWidth - root.clientWidth}px`;
+        root.classList.add('isLocked');
+        viewer.showModal();
+      });
+    });
+
+    viewer.addEventListener('close', () => {
+      root.classList.remove('isLocked');
+      root.style.paddingRight = '';
+      goToCertPage(Math.floor(index / perPage), false);
+      certCards[index].focus({ preventScroll: true });
+    });
+    viewer.querySelector('.certClose').addEventListener('click', () => viewer.close());
+    viewer.querySelector('.certPrev').addEventListener('click', () => step(-1));
+    viewer.querySelector('.certNext').addEventListener('click', () => step(1));
+    viewer.addEventListener('click', (e) => {
+      if (e.target === viewer) viewer.close();
+    });
+    viewer.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') step(-1);
+      if (e.key === 'ArrowRight') step(1);
+    });
+
+    let touch = null;
+    viewer.addEventListener(
+      'touchstart',
+      (e) => {
+        touch = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+      },
+      { passive: true }
+    );
+    viewer.addEventListener('touchend', (e) => {
+      if (!touch) return;
+      const dx = e.changedTouches[0].clientX - touch.x;
+      const dy = e.changedTouches[0].clientY - touch.y;
+      touch = null;
+      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+    });
+  }
+
+  // 10. Start: open the route in the URL, then set up what depends on layout
   if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
   tidyUnknownHash();
   showRoute(routeFromHash(), { savedY: stateY() });

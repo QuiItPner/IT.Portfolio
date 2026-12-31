@@ -855,6 +855,255 @@ img {
 }
 
 /* ==========================================================================
+   Certificates and their viewer
+   ========================================================================== */
+
+.sectionNote {
+  max-width: 38em;
+  margin-top: 0.5rem;
+  color: var(--theme-text-muted);
+}
+
+/* The small padding keeps focus rings from being clipped by the scrolling track */
+.certTrack {
+  --per-page: 3;
+  --track-gap: 1.5rem;
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - (var(--per-page) - 1) * var(--track-gap)) / var(--per-page));
+  gap: var(--track-gap);
+  margin: -0.5rem;
+  padding: 0.5rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding: 0 0.5rem;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.certTrack::-webkit-scrollbar {
+  display: none;
+}
+
+.certItem {
+  scroll-snap-align: start;
+}
+
+.certPager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.pagerPages {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.pagerBtn {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 1px solid var(--theme-line);
+  border-radius: var(--radius-small);
+  background-color: #fff;
+  color: var(--theme-heading);
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.pagerBtn:hover {
+  border-color: var(--theme-accent);
+  background-color: var(--theme-tint);
+}
+
+.pagerBtn[aria-disabled='true'] {
+  border-color: var(--theme-line);
+  background-color: #fff;
+  color: #a9bab3;
+  cursor: default;
+}
+
+.pagerPage[aria-current] {
+  border-color: var(--theme-accent-strong);
+  background-color: var(--theme-accent-strong);
+  color: #fff;
+}
+
+.certCard {
+  display: block;
+  border-radius: var(--radius);
+}
+
+.certMedia {
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background-color: var(--theme-tint);
+}
+
+.certMedia img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transition: transform 0.5s var(--ease-out);
+}
+
+.certTitle {
+  display: block;
+  margin-top: 0.75rem;
+  color: var(--theme-heading);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.certMeta {
+  display: block;
+  margin-top: 0.1875rem;
+  color: var(--theme-text-muted);
+  font-size: 0.8125rem;
+}
+
+.certMeta > * {
+  display: block;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .certCard:hover .certMedia img {
+    transform: scale(1.03);
+  }
+
+  .certCard:hover .certTitle {
+    color: var(--theme-accent-strong);
+  }
+}
+
+.isLocked {
+  overflow: hidden;
+}
+
+.certViewer {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  overscroll-behavior: contain;
+}
+
+.certViewer[open] {
+  display: grid;
+  place-items: center;
+  animation: viewerIn 0.25s var(--ease-out);
+}
+
+.certViewer::backdrop {
+  background-color: rgba(8, 30, 33, 0.985);
+}
+
+@keyframes viewerIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+.certViewerPanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1.25rem 2rem;
+  /* The image is about 1.47 times as wide as it is tall and must leave room for the text */
+  width: min(100% - 4rem, 68rem, (100dvh - 13rem) * 1.466);
+}
+
+.certViewerImage {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+}
+
+.certViewerInfo h2 {
+  color: #fff;
+  font-size: 1.375rem;
+}
+
+.certViewerMeta {
+  margin-top: 0.125rem;
+  color: #bcd3cb;
+  font-size: 0.9375rem;
+}
+
+.certViewerBar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.certBtn {
+  display: grid;
+  place-items: center;
+  width: 2.875rem;
+  height: 2.875rem;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.certBtn:hover {
+  background-color: rgba(255, 255, 255, 0.2);
+}
+
+.certClose {
+  position: fixed;
+  z-index: 1;
+  top: 1.25rem;
+  right: 1.25rem;
+}
+
+.certCount {
+  min-width: 3.5rem;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.certVerify {
+  margin-left: 0.5rem;
+  background-color: #fff;
+  color: var(--theme-heading);
+}
+
+.certVerify:hover {
+  background-color: var(--theme-accent-light);
+  color: var(--theme-heading);
+}
+
+.certViewer :focus-visible {
+  outline-color: #7fe0ae;
+}
+
+/* ==========================================================================
    Contact view, form and toast
    ========================================================================== */
 
@@ -1158,6 +1407,11 @@ textarea.ant-input {
     gap: 1rem;
   }
 
+  .certTrack {
+    --per-page: 2;
+    --track-gap: 1rem;
+  }
+
   /* Cards become a thumbnail beside the title */
   .projectCard {
     display: grid;
@@ -1340,6 +1594,44 @@ textarea.ant-input {
     font-size: 0.9375rem;
   }
 
+  /* The viewer fills the phone, with its controls in thumb reach */
+  .certViewerPanel {
+    grid-template-rows: 1fr auto auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+    width: 100%;
+    height: 100%;
+    padding: 4.5rem 0.75rem calc(1.25rem + env(safe-area-inset-bottom));
+  }
+
+  .certViewerImage {
+    align-self: center;
+    max-height: 100%;
+    object-fit: contain;
+  }
+
+  .certViewerInfo {
+    padding: 0 0.5rem;
+    text-align: center;
+  }
+
+  .certViewerInfo h2 {
+    font-size: 1.25rem;
+  }
+
+  .certViewerBar {
+    padding: 0 0.5rem;
+  }
+
+  .certClose {
+    top: 0.875rem;
+    right: 0.875rem;
+  }
+
+  .certVerify {
+    flex: 1;
+  }
+
   .viewHead {
     margin-bottom: 1.5rem;
   }
@@ -1355,9 +1647,101 @@ textarea.ant-input {
   }
 }
 
+/* Phones: one certificate at a time, pages shown as dots */
+@media (max-width: 559.98px) {
+  .certTrack {
+    --per-page: 1;
+  }
+
+  .certCard {
+    text-align: center;
+  }
+
+  .certTitle {
+    font-size: 1.0625rem;
+  }
+
+  .certPager {
+    justify-content: space-between;
+    margin-top: 1rem;
+  }
+
+  .pagerPages {
+    gap: 0;
+  }
+
+  .pagerPage,
+  .pagerPage:hover,
+  .pagerPage[aria-current] {
+    width: 1.375rem;
+    border: 0;
+    background: none;
+  }
+
+  .pagerPage span {
+    width: 0.5rem;
+    height: 0.5rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background-color: #b5cfc1;
+    color: transparent;
+    transition: width 0.2s ease, background-color 0.2s ease;
+  }
+
+  .pagerPage[aria-current] span {
+    width: 1.125rem;
+    background-color: var(--theme-accent-strong);
+  }
+}
+
 /* Small phones: keep both hero buttons on one line */
 @media (max-width: 379.98px) {
   .heroActions .btn {
     padding-inline: 0.75rem;
+  }
+}
+
+/* Phone on its side: certificate on the left, text and controls on the right */
+@media (max-height: 520px) and (orientation: landscape) {
+  .certViewerPanel {
+    grid-template-rows: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) 15rem;
+    gap: 1rem 1.5rem;
+    width: 100%;
+    height: 100%;
+    padding: 1rem max(1rem, env(safe-area-inset-right)) 1rem max(1rem, env(safe-area-inset-left));
+  }
+
+  .certViewerImage {
+    grid-row: 1 / -1;
+    grid-column: 1;
+    align-self: center;
+    justify-self: center;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    max-height: calc(100dvh - 2rem);
+  }
+
+  .certViewerInfo {
+    grid-column: 2;
+    align-self: end;
+    padding: 0;
+    text-align: left;
+  }
+
+  .certViewerInfo h2 {
+    font-size: 1.125rem;
+  }
+
+  .certViewerBar {
+    flex-wrap: wrap;
+    grid-column: 2;
+    padding: 0;
+  }
+
+  .certVerify {
+    flex: 1 0 100%;
+    margin-left: 0;
   }
 }
