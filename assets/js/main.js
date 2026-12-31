@@ -542,6 +542,46 @@ document.addEventListener('DOMContentLoaded', () => {
     }).observe(certTrack);
   }
 
+  // Slideshow: moves on by itself, but never while someone is using or reading the gallery
+  const AUTO_DELAY = 3000;
+  const AFTER_TOUCH_DELAY = 8000;
+  const certGallery = document.querySelector('.certGallery');
+  const canHover = window.matchMedia('(hover: hover)');
+  let autoTimer = 0;
+  let galleryInView = false;
+
+  function waitThenAdvance(delay = AUTO_DELAY) {
+    clearTimeout(autoTimer);
+    if (!motionQuery.matches) autoTimer = setTimeout(advance, delay);
+  }
+
+  function advance() {
+    const busy =
+      !galleryInView ||
+      document.hidden ||
+      document.querySelector('dialog[open]') ||
+      (canHover.matches && certGallery.matches(':hover')) ||
+      certGallery.querySelector(':focus-visible');
+    if (!busy) goToCertPage(certPage === pageCount - 1 ? 0 : certPage + 1);
+    waitThenAdvance();
+  }
+
+  if ('IntersectionObserver' in window) {
+    motionQuery.addEventListener('change', () => waitThenAdvance());
+    new IntersectionObserver(
+      ([entry]) => {
+        galleryInView = entry.isIntersecting;
+        waitThenAdvance();
+      },
+      { threshold: 0.5 }
+    ).observe(certGallery);
+    certGallery.addEventListener('mouseleave', () => waitThenAdvance());
+    document.addEventListener('visibilitychange', () => waitThenAdvance());
+    ['touchstart', 'touchend', 'click'].forEach((type) =>
+      certGallery.addEventListener(type, () => waitThenAdvance(AFTER_TOUCH_DELAY), { passive: true })
+    );
+  }
+
   // 9. Certificate viewer: arrows, arrow keys and swipe move between certificates
   const viewer = document.getElementById('certViewer');
   const certCards = Array.from(document.querySelectorAll('.certCard'));
@@ -598,6 +638,7 @@ document.addEventListener('DOMContentLoaded', () => {
       root.classList.remove('isLocked');
       root.style.paddingRight = '';
       goToCertPage(Math.floor(index / perPage), false);
+      waitThenAdvance(AFTER_TOUCH_DELAY);
       certCards[index].focus({ preventScroll: true });
     });
     viewer.querySelector('.certClose').addEventListener('click', () => viewer.close());
