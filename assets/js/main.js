@@ -447,144 +447,177 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   showViewCount();
 
-  // 8. Certificate gallery: a swipeable track with arrows and page buttons
+  // 8. Certificate gallery: an endless strip that drifts to the right. It can be dragged, swiped
+  // or stepped with the arrows, and holds still while someone is pointing at it.
+  const MARQUEE_SPEED = 45; // pixels per second
+  const certViewport = document.querySelector('.certViewport');
   const certTrack = document.getElementById('certTrack');
-  const certItems = Array.from(certTrack.children);
-  const pager = document.querySelector('.certPager');
-  const pagerPages = pager.querySelector('.pagerPages');
-  const pagerPrev = pager.querySelector('.pagerPrev');
-  const pagerNext = pager.querySelector('.pagerNext');
-  let perPage = 0;
-  let pageCount = 0;
-  let certPage = 0;
-  let movingToPage = false;
-  let settleTimer = 0;
-
-  const pageLeft = (page) => certItems[page * perPage].offsetLeft - certItems[0].offsetLeft;
-
-  function renderPager() {
-    Array.from(pagerPages.children).forEach((btn, i) => {
-      if (i === certPage) btn.setAttribute('aria-current', 'true');
-      else btn.removeAttribute('aria-current');
-    });
-    pagerPrev.setAttribute('aria-disabled', String(certPage === 0));
-    pagerNext.setAttribute('aria-disabled', String(certPage === pageCount - 1));
-  }
-
-  function goToCertPage(page, smooth = true) {
-    certPage = Math.max(0, Math.min(page, pageCount - 1));
-    movingToPage = true;
-    certTrack.scrollTo({ left: pageLeft(certPage), behavior: smooth && !motionQuery.matches ? 'smooth' : 'auto' });
-    renderPager();
-    settleSoon();
-  }
-
-  // After a swipe, take the page from where the track came to rest
-  function syncCertPage() {
-    const atEnd = certTrack.scrollLeft >= certTrack.scrollWidth - certTrack.clientWidth - 4;
-    let nearest = 0;
-    for (let i = 1; i < pageCount; i += 1) {
-      if (Math.abs(pageLeft(i) - certTrack.scrollLeft) < Math.abs(pageLeft(nearest) - certTrack.scrollLeft)) nearest = i;
-    }
-    certPage = atEnd ? pageCount - 1 : nearest;
-    renderPager();
-  }
-
-  function settleSoon() {
-    clearTimeout(settleTimer);
-    settleTimer = setTimeout(() => {
-      movingToPage = false;
-      if (certTrack.clientWidth) syncCertPage();
-    }, 160);
-  }
-
-  function layoutPager() {
-    const fit = Number(getComputedStyle(certTrack).getPropertyValue('--per-page'));
-    if (!certTrack.clientWidth || !fit) return;
-    if (fit !== perPage) {
-      const firstVisible = certPage * perPage;
-      perPage = fit;
-      pageCount = Math.ceil(certItems.length / perPage);
-      certPage = Math.floor(firstVisible / perPage);
-      pagerPages.replaceChildren(
-        ...Array.from({ length: pageCount }, (_, i) => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'pagerBtn pagerPage';
-          btn.setAttribute('aria-label', `Page ${i + 1} of ${pageCount}`);
-          btn.innerHTML = `<span>${i + 1}</span>`;
-          btn.addEventListener('click', () => goToCertPage(i));
-          return btn;
-        })
-      );
-      pager.hidden = pageCount < 2;
-    }
-    goToCertPage(certPage, false);
-  }
-
-  pagerPrev.addEventListener('click', () => goToCertPage(certPage - 1));
-  pagerNext.addEventListener('click', () => goToCertPage(certPage + 1));
-  certTrack.addEventListener(
-    'scroll',
-    () => {
-      if (!movingToPage) syncCertPage();
-      settleSoon();
-    },
-    { passive: true }
-  );
-  layoutPager();
-  if ('ResizeObserver' in window) {
-    let trackWidth = certTrack.clientWidth;
-    new ResizeObserver(() => {
-      if (certTrack.clientWidth === trackWidth) return;
-      trackWidth = certTrack.clientWidth;
-      layoutPager();
-    }).observe(certTrack);
-  }
-
-  // Slideshow: moves on by itself, but never while someone is using or reading the gallery
-  const AUTO_DELAY = 3000;
-  const AFTER_TOUCH_DELAY = 8000;
-  const certGallery = document.querySelector('.certGallery');
+  const certCards = Array.from(certTrack.querySelectorAll('.certCard'));
+  const certPager = document.querySelector('.certPager');
   const canHover = window.matchMedia('(hover: hover)');
-  let autoTimer = 0;
-  let galleryInView = false;
+  let stripWidth = 0; // one full set of certificates
+  let cardStep = 0;
+  let stripX = 0;
+  let nudge = 0; // distance an arrow press still has to travel
+  let glide = 0; // speed left over from a swipe
+  let drag = null;
+  let holdUntil = 0;
+  let stripInView = false;
+  let stripFrame = 0;
+  let lastTime = 0;
 
-  function waitThenAdvance(delay = AUTO_DELAY) {
-    clearTimeout(autoTimer);
-    if (!motionQuery.matches) autoTimer = setTimeout(advance, delay);
+  certCards.forEach((card, i) => {
+    card.dataset.index = i;
+  });
+  // A second set follows the first, so the strip can loop without a gap
+  Array.from(certTrack.children).forEach((item) => {
+    const copy = item.cloneNode(true);
+    copy.setAttribute('aria-hidden', 'true');
+    copy.querySelector('a').tabIndex = -1;
+    certTrack.append(copy);
+  });
+  certViewport.classList.add('isMarquee');
+  certPager.hidden = false;
+
+  function placeStrip() {
+    if (!stripWidth) return;
+    stripX = ((stripX % stripWidth) - stripWidth) % stripWidth;
+    certTrack.style.transform = `translate3d(${stripX}px, 0, 0)`;
   }
 
-  function advance() {
-    const busy =
-      !galleryInView ||
-      document.hidden ||
+  function measureStrip() {
+    const items = certTrack.children;
+    stripWidth = items[certCards.length].offsetLeft - items[0].offsetLeft;
+    cardStep = items[1].offsetLeft - items[0].offsetLeft;
+    placeStrip();
+  }
+
+  function stripIsHeld(now) {
+    return (
+      motionQuery.matches ||
+      now < holdUntil ||
       document.querySelector('dialog[open]') ||
-      (canHover.matches && certGallery.matches(':hover')) ||
-      certGallery.querySelector(':focus-visible');
-    if (!busy) goToCertPage(certPage === pageCount - 1 ? 0 : certPage + 1);
-    waitThenAdvance();
-  }
-
-  if ('IntersectionObserver' in window) {
-    motionQuery.addEventListener('change', () => waitThenAdvance());
-    new IntersectionObserver(
-      ([entry]) => {
-        galleryInView = entry.isIntersecting;
-        waitThenAdvance();
-      },
-      { threshold: 0.5 }
-    ).observe(certGallery);
-    certGallery.addEventListener('mouseleave', () => waitThenAdvance());
-    document.addEventListener('visibilitychange', () => waitThenAdvance());
-    ['touchstart', 'touchend', 'click'].forEach((type) =>
-      certGallery.addEventListener(type, () => waitThenAdvance(AFTER_TOUCH_DELAY), { passive: true })
+      (canHover.matches && certViewport.parentElement.matches(':hover')) ||
+      certViewport.parentElement.querySelector(':focus-visible')
     );
   }
 
+  function moveStrip(now) {
+    const dt = Math.min(now - lastTime, 50) / 1000;
+    lastTime = now;
+    if (!drag) {
+      const part = motionQuery.matches ? nudge : nudge * (1 - Math.exp(-dt * 9));
+      nudge = Math.abs(nudge - part) < 0.5 ? 0 : nudge - part;
+      glide *= Math.exp(-dt * 4);
+      if (Math.abs(glide) < 8) glide = 0;
+      stripX += part + glide * dt;
+      if (!nudge && !glide && !stripIsHeld(now)) stripX += MARQUEE_SPEED * dt;
+      placeStrip();
+    }
+    stripFrame = stripInView ? requestAnimationFrame(moveStrip) : 0;
+  }
+
+  function startStrip() {
+    if (stripFrame || !stripInView) return;
+    lastTime = performance.now();
+    stripFrame = requestAnimationFrame(moveStrip);
+  }
+
+  // Bring a certificate to the middle unless it, or its copy, is already fully visible
+  function revealCert(index) {
+    const view = certViewport.getBoundingClientRect();
+    const visible = [index, index + certCards.length].some((i) => {
+      const box = certTrack.children[i].getBoundingClientRect();
+      return box.left >= view.left && box.right <= view.right;
+    });
+    if (visible) return;
+    nudge = 0;
+    glide = 0;
+    const item = certTrack.children[index];
+    stripX = (view.width - item.offsetWidth) / 2 - item.offsetLeft;
+    placeStrip();
+  }
+
+  measureStrip();
+  if ('ResizeObserver' in window) new ResizeObserver(measureStrip).observe(certViewport);
+  else window.addEventListener('resize', measureStrip);
+
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(
+      ([entry]) => {
+        stripInView = entry.isIntersecting;
+        // Load the whole strip before its cards drift into view
+        if (stripInView) certTrack.querySelectorAll('img').forEach((img) => img.setAttribute('loading', 'eager'));
+        startStrip();
+      },
+      { rootMargin: '300px 0px' }
+    ).observe(certViewport);
+  } else {
+    stripInView = true;
+    startStrip();
+  }
+
+  const stepStrip = (direction) => {
+    glide = 0;
+    nudge += direction * cardStep;
+    holdUntil = performance.now() + 2500;
+  };
+  certPager.querySelector('.pagerPrev').addEventListener('click', () => stepStrip(1));
+  certPager.querySelector('.pagerNext').addEventListener('click', () => stepStrip(-1));
+
+  certViewport.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    nudge = 0;
+    glide = 0;
+    drag = { id: e.pointerId, startX: e.clientX, x: e.clientX, time: e.timeStamp, speed: 0, moved: false };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved) {
+      if (Math.abs(e.clientX - drag.startX) < 6) return;
+      drag.moved = true;
+      drag.x = e.clientX;
+      certViewport.setPointerCapture(e.pointerId);
+    }
+    const dx = e.clientX - drag.x;
+    const dt = Math.max(e.timeStamp - drag.time, 1) / 1000;
+    drag.speed = drag.speed * 0.6 + (dx / dt) * 0.4;
+    drag.x = e.clientX;
+    drag.time = e.timeStamp;
+    stripX += dx;
+    placeStrip();
+  });
+  let draggedAt = -Infinity;
+  const endDrag = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (drag.moved) {
+      draggedAt = performance.now();
+      const paused = e.timeStamp - drag.time > 80;
+      glide = paused || motionQuery.matches ? 0 : Math.max(-1800, Math.min(1800, drag.speed));
+      holdUntil = draggedAt + 1200;
+    }
+    drag = null;
+  };
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+  certViewport.addEventListener('dragstart', (e) => e.preventDefault());
+  // The click that ends a drag must not open a certificate
+  certViewport.addEventListener(
+    'click',
+    (e) => {
+      if (performance.now() - draggedAt > 250) return;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true
+  );
+  certTrack.addEventListener('focusin', (e) => {
+    certViewport.scrollLeft = 0;
+    if (e.target.matches(':focus-visible')) revealCert(Number(e.target.dataset.index));
+  });
+
   // 9. Certificate viewer: arrows, arrow keys and swipe move between certificates
   const viewer = document.getElementById('certViewer');
-  const certCards = Array.from(document.querySelectorAll('.certCard'));
 
   if (viewer && typeof viewer.showModal === 'function') {
     const root = document.documentElement;
@@ -621,24 +654,23 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     const step = (direction) => showCert(index + direction, direction);
 
-    certCards.forEach((card, i) => {
-      card.setAttribute('aria-haspopup', 'dialog');
-      card.addEventListener('click', (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        e.preventDefault();
-        showCert(i, 0);
-        // Keep the page from scrolling or shifting behind the viewer
-        root.style.paddingRight = `${window.innerWidth - root.clientWidth}px`;
-        root.classList.add('isLocked');
-        viewer.showModal();
-      });
+    certCards.forEach((card) => card.setAttribute('aria-haspopup', 'dialog'));
+    certTrack.addEventListener('click', (e) => {
+      const card = e.target.closest('.certCard');
+      if (!card || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      showCert(Number(card.dataset.index), 0);
+      // Keep the page from scrolling or shifting behind the viewer
+      root.style.paddingRight = `${window.innerWidth - root.clientWidth}px`;
+      root.classList.add('isLocked');
+      viewer.showModal();
     });
 
     viewer.addEventListener('close', () => {
       root.classList.remove('isLocked');
       root.style.paddingRight = '';
-      goToCertPage(Math.floor(index / perPage), false);
-      waitThenAdvance(AFTER_TOUCH_DELAY);
+      revealCert(index);
+      holdUntil = performance.now() + 2500;
       certCards[index].focus({ preventScroll: true });
     });
     viewer.querySelector('.certClose').addEventListener('click', () => viewer.close());

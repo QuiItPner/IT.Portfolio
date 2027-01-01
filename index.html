@@ -287,7 +287,8 @@
                           verify it.</p>
                       </div>
                       <div class="certGallery" data-reveal>
-                      <ul id="certTrack" class="certTrack">
+                      <div class="certViewport">
+                        <ul id="certTrack" class="certTrack">
                         <li class="certItem">
                           <a class="certCard" href="https://verify.skilljar.com/c/w7g74aevrgqu" target="_blank" rel="noopener noreferrer"
                             data-large="assets/images/certificates/claude-code-in-action-certificate-large.webp">
@@ -370,13 +371,12 @@
                           </a>
                         </li>
                       </ul>
-                        <!-- Page buttons are added by main.js -->
-                        <div class="certPager" role="group" aria-label="Certificate pages" hidden>
+                        </div>
+                        <div class="certPager" role="group" aria-label="Move through certificates" hidden>
                           <button type="button" class="pagerBtn pagerPrev" aria-controls="certTrack"
-                            aria-label="Previous certificates"><i class="fa fa-chevron-left" aria-hidden="true"></i></button>
-                          <div class="pagerPages"></div>
+                            aria-label="Previous certificate"><i class="fa fa-chevron-left" aria-hidden="true"></i></button>
                           <button type="button" class="pagerBtn pagerNext" aria-controls="certTrack"
-                            aria-label="Next certificates"><i class="fa fa-chevron-right" aria-hidden="true"></i></button>
+                            aria-label="Next certificate"><i class="fa fa-chevron-right" aria-hidden="true"></i></button>
                         </div>
                       </div>
                     </section>
