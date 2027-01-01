@@ -420,7 +420,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // 7. View counter: each browser adds at most one view per day, and only on the live site
-  const COUNTER = { host: 'phucquiit.vercel.app', api: 'https://abacus.jasoncameron.dev', key: 'pf-7qk2m9xv4t/site-views' };
+  const COUNTER = { hosts: ['quiit.io.vn', 'phucquiit.vercel.app'], api: 'https://abacus.jasoncameron.dev', key: 'pf-7qk2m9xv4t/site-views' };
 
   async function showViewCount() {
     const el = document.getElementById('viewCounter');
@@ -432,7 +432,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) {
       // Storage can be blocked, the visit is then counted on every load
     }
-    const count = window.location.hostname === COUNTER.host && seen !== today;
+    const count = COUNTER.hosts.includes(window.location.hostname) && seen !== today;
     try {
       const res = await fetch(`${COUNTER.api}/${count ? 'hit' : 'get'}/${COUNTER.key}`, { referrerPolicy: 'no-referrer' });
       if (!res.ok) return;
